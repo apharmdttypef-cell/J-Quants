@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getLocalTradingCalendar, rightsDateForMonth, todayJst } from '../../../lambda/shared/trading-calendar';
 import { fetchYutaiForecastList } from '../api/client';
-import type { YutaiForecastListItem } from '../api/types';
+import type { YutaiForecastListItem, YutaiForecastStatus } from '../api/types';
 import { StatusNote } from '../components/StatusNote';
 import { RISK_STATUS_LABEL, riskStatusTitle } from '../lib/risk-status';
 import { useAsync } from '../lib/useAsync';
@@ -11,6 +11,7 @@ import {
   changeShares,
   defaultBudgetMonth,
   evaluateBudget,
+  filterRows,
   monthBounds,
   parseCash,
   removeFromCart,
@@ -52,6 +53,10 @@ function StatusBadge({ item }: { item: YutaiForecastListItem }) {
   );
 }
 
+// 優待一覧と同じく、危険だけ既定で外す(危険を除いて購入判断する使い方のため)
+const ALL_STATUSES: readonly YutaiForecastStatus[] = ['danger', 'caution', 'safe', 'general-only', 'na'];
+const DEFAULT_STATUSES: ReadonlySet<YutaiForecastStatus> = new Set(['caution', 'safe', 'general-only', 'na']);
+
 const ROW_ACTION_LABEL: Record<ListRow<YutaiForecastListItem>['status'], string> = {
   affordable: '＋ 追加',
   inCart: '追加済み',
@@ -68,6 +73,15 @@ export function YutaiBudgetPage() {
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [showOver, setShowOver] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'cost', dir: 1 });
+  // 銘柄一覧の絞り込み(カートには影響しない)
+  const [keyword, setKeyword] = useState('');
+  const [costMinText, setCostMinText] = useState('');
+  const [costMaxText, setCostMaxText] = useState('');
+  const [statuses, setStatuses] = useState<ReadonlySet<YutaiForecastStatus>>(DEFAULT_STATUSES);
+  // 入力欄は即座に更新し、数百行の一覧の再描画は後回しにする(1文字ごとに入力が引っかからないように)
+  const deferredKeyword = useDeferredValue(keyword);
+  const costMin = parseCash(costMinText);
+  const costMax = parseCash(costMaxText);
 
   // 判定は全銘柄をクライアント側で行う(月・現金を変えるたびにAPIを叩かない)。
   const listState = useAsync(() => fetchYutaiForecastList({}), []);
@@ -76,11 +90,32 @@ export function YutaiBudgetPage() {
     () => evaluateBudget({ items: listState.data?.tickers ?? [], cart, cash, month }),
     [listState.data, cart, cash, month],
   );
-  const rows = useMemo(
-    () => sortRows(visibleRows(result.rows, showOver), sort.key, sort.dir),
-    [result.rows, showOver, sort],
+  const filteredRows = useMemo(
+    () => filterRows(result.rows, { keyword: deferredKeyword, costMin, costMax, statuses }),
+    [result.rows, deferredKeyword, costMin, costMax, statuses],
   );
-  const affordableCount = result.rows.filter((r) => r.status === 'affordable').length;
+  const rows = useMemo(
+    () => sortRows(visibleRows(filteredRows, showOver), sort.key, sort.dir),
+    [filteredRows, showOver, sort],
+  );
+  const affordableCount = filteredRows.filter((r) => r.status === 'affordable').length;
+  const filtered = filteredRows.length < result.rows.length;
+
+  function toggleStatus(status: YutaiForecastStatus) {
+    setStatuses((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      return next;
+    });
+  }
+
+  function clearFilters() {
+    setKeyword('');
+    setCostMinText('');
+    setCostMaxText('');
+    setStatuses(DEFAULT_STATUSES);
+  }
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(searchParams);
@@ -266,7 +301,8 @@ export function YutaiBudgetPage() {
             {month}月の優待銘柄{' '}
             {listState.data && (
               <span className="budget-list-count">
-                {cash === null ? `${result.rows.length}件` : `残り予算で買える ${affordableCount}件 / ${result.rows.length}件`}
+                {cash === null ? `${filteredRows.length}件` : `残り予算で買える ${affordableCount}件 / ${filteredRows.length}件`}
+                {filtered && `(絞り込み前 ${result.rows.length}件)`}
               </span>
             )}
           </h2>
@@ -274,6 +310,57 @@ export function YutaiBudgetPage() {
             <input type="checkbox" checked={showOver} onChange={(e) => setShowOver(e.target.checked)} />
             予算超過の銘柄も表示(あと◯円)
           </label>
+        </div>
+
+        <div className="budget-filters" role="group" aria-label="銘柄一覧の絞り込み">
+          <label className="budget-field">
+            <span>キーワード</span>
+            <input
+              className="input budget-keyword"
+              type="search"
+              placeholder="コード・会社名・優待内容"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+          </label>
+          <div className="budget-field">
+            <span id="budget-cost-range">必要資金(円)</span>
+            <div className="budget-range" aria-labelledby="budget-cost-range">
+              <input
+                className="input budget-amount"
+                type="text"
+                inputMode="numeric"
+                placeholder="下限"
+                aria-label="必要資金の下限(円)"
+                value={costMinText}
+                onChange={(e) => setCostMinText(e.target.value)}
+              />
+              <span>〜</span>
+              <input
+                className="input budget-amount"
+                type="text"
+                inputMode="numeric"
+                placeholder="上限"
+                aria-label="必要資金の上限(円)"
+                value={costMaxText}
+                onChange={(e) => setCostMaxText(e.target.value)}
+              />
+            </div>
+          </div>
+          <fieldset className="budget-field budget-statuses">
+            <legend>判定</legend>
+            <div className="budget-statuses__options">
+              {ALL_STATUSES.map((status) => (
+                <label key={status}>
+                  <input type="checkbox" checked={statuses.has(status)} onChange={() => toggleStatus(status)} />
+                  {RISK_STATUS_LABEL[status]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <button type="button" className="btn budget-filters__clear" onClick={clearFilters}>
+            条件をクリア
+          </button>
         </div>
 
         {listState.loading && <StatusNote kind="loading" message="読み込み中…" />}
@@ -284,7 +371,9 @@ export function YutaiBudgetPage() {
             message={
               result.rows.length === 0
                 ? `${month}月が権利確定月の優待銘柄はありません。`
-                : 'この月に残り予算で買える銘柄はありません。「予算超過の銘柄も表示」で不足額を確認できます。'
+                : filteredRows.length === 0
+                  ? '絞り込みの条件に一致する銘柄はありません。'
+                  : '条件に合う銘柄のうち、残り予算で買える銘柄はありません。「予算超過の銘柄も表示」で不足額を確認できます。'
             }
           />
         )}
@@ -370,7 +459,7 @@ export function YutaiBudgetPage() {
           </div>
         )}
         <p className="budget-note budget-footnote">
-          一覧の必要資金・利回りは必要株数(単元に切り上げ)で計算した値で、購入予定で株数を変えても並び順は変わりません。株数を増やしても優待価値は必要株数の段階のままです。最大逆日歩は参考表示で、必要資金には含めません。
+          一覧の必要資金・利回りは必要株数(単元に切り上げ)で計算した値で、購入予定で株数を変えても並び順は変わりません。株数を増やしても優待価値は必要株数の段階のままです。最大逆日歩は参考表示で、必要資金には含めません。絞り込みの必要資金も一覧の値(必要株数分)で判定します。判定は優待一覧と同じく「危険」を既定で外しています。
         </p>
       </section>
     </>

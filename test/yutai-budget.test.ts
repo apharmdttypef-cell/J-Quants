@@ -5,6 +5,7 @@ import {
   changeShares,
   defaultBudgetMonth,
   evaluateBudget,
+  filterRows,
   matchesMonth,
   minShares,
   monthBounds,
@@ -15,6 +16,8 @@ import {
   visibleRows,
   type BudgetItem,
   type CartEntry,
+  type FilterableItem,
+  type ListFilters,
 } from '../frontend/src/lib/yutai-budget';
 
 function item(overrides: Partial<BudgetItem> & { ticker: string }): BudgetItem {
@@ -210,4 +213,55 @@ test('sortRows puts rows with an unknown value last in either direction', () => 
   expect(sortRows(rows, 'value', -1).map((r) => r.item.ticker)).toEqual(['B', 'A', 'N']);
   expect(sortRows(rows, 'value', 1).map((r) => r.item.ticker)).toEqual(['A', 'B', 'N']);
   expect(sortRows(rows, 'yield', -1).map((r) => r.item.ticker)).toEqual(['B', 'A', 'N']);
+});
+
+describe('filterRows', () => {
+  function fitem(
+    overrides: Partial<BudgetItem> & { ticker: string; companyName?: string; content?: string; status?: string },
+  ): FilterableItem {
+    const { companyName, content, status, ...rest } = overrides;
+    return {
+      ...item(rest),
+      companyName,
+      content: content ?? '',
+      forecast: { forecastStatus: status ?? 'safe' },
+    };
+  }
+  const ALL = new Set(['danger', 'caution', 'safe', 'general-only', 'na']);
+  const none: ListFilters = { keyword: '', costMin: null, costMax: null, statuses: ALL };
+  const items = [
+    fitem({ ticker: '7458', companyName: '第一興商', content: 'ＱＵＯカード', closePrice: 1844, requiredShares: 200 }),
+    fitem({ ticker: '2914', companyName: '日本たばこ産業', content: '自社製品', closePrice: 4000, status: 'danger' }),
+    fitem({ ticker: '245A', companyName: 'サンプル', content: '食事券 1,000円', closePrice: null, minInvestment: null }),
+  ];
+  const { rows } = evaluateBudget({ items, cart: [], cash: null, month: 11 });
+  const tickers = (filters: Partial<ListFilters>) => filterRows(rows, { ...none, ...filters }).map((r) => r.item.ticker);
+
+  test('keeps every row without conditions', () => {
+    expect(tickers({})).toEqual(['7458', '2914', '245A']);
+  });
+
+  test('matches the keyword against code, company name and content, ignoring width and case', () => {
+    expect(tickers({ keyword: '7458' })).toEqual(['7458']);
+    expect(tickers({ keyword: 'たばこ' })).toEqual(['2914']);
+    expect(tickers({ keyword: 'quo' })).toEqual(['7458']);
+    expect(tickers({ keyword: '245a' })).toEqual(['245A']);
+  });
+
+  test('requires every space-separated word', () => {
+    expect(tickers({ keyword: '第一 カード' })).toEqual(['7458']);
+    expect(tickers({ keyword: '第一 自社' })).toEqual([]);
+  });
+
+  test('filters by the list cost range, inclusive, and drops unknown costs when a range is set', () => {
+    // 7458: 368,800 / 2914: 400,000 / 245A: 不明
+    expect(tickers({ costMax: 368800 })).toEqual(['7458']);
+    expect(tickers({ costMin: 368801 })).toEqual(['2914']);
+    expect(tickers({ costMin: 300000, costMax: 400000 })).toEqual(['7458', '2914']);
+  });
+
+  test('keeps only the chosen judgements', () => {
+    expect(tickers({ statuses: new Set(['caution', 'safe', 'general-only', 'na']) })).toEqual(['7458', '245A']);
+    expect(tickers({ statuses: new Set(['danger']) })).toEqual(['2914']);
+  });
 });

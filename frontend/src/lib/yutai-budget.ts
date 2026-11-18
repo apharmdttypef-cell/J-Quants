@@ -181,6 +181,48 @@ export function visibleRows<T extends BudgetItem>(rows: ListRow<T>[], showOver: 
   return showOver ? rows : rows.filter((r) => r.status !== 'unaffordable');
 }
 
+// 銘柄一覧の絞り込みに使う項目(一覧APIのYutaiForecastListItemが構造的に満たす)
+export interface FilterableItem extends BudgetItem {
+  companyName?: string;
+  content: string;
+  forecast: { forecastStatus: string };
+}
+
+export interface ListFilters {
+  // 空白区切りで複数語(すべて含む行だけ残す)。コード・社名・優待内容を対象にする
+  keyword: string;
+  // 一覧の必要資金(最小株数分)の範囲。nullは指定なし
+  costMin: number | null;
+  costMax: number | null;
+  // 表示する判定(forecastStatus)
+  statuses: ReadonlySet<string>;
+}
+
+// 全角英数・半角カナの揺れを吸収して小文字にする
+function normalizeText(text: string): string {
+  return text.normalize('NFKC').toLowerCase();
+}
+
+// 銘柄一覧の絞り込み。カートの中身には影響しない(一覧の表示だけを絞る)。
+// 必要資金の範囲を指定したときは、必要資金不明の行を外す(サーバー側の一覧の範囲指定と同じ扱い)。
+export function filterRows<T extends FilterableItem>(rows: ListRow<T>[], filters: ListFilters): ListRow<T>[] {
+  const words = normalizeText(filters.keyword).split(/\s+/).filter((w) => w !== '');
+  const { costMin, costMax, statuses } = filters;
+  return rows.filter((row) => {
+    if (!statuses.has(row.item.forecast.forecastStatus)) return false;
+    if (costMin !== null || costMax !== null) {
+      if (row.cost === null) return false;
+      if (costMin !== null && row.cost < costMin) return false;
+      if (costMax !== null && row.cost > costMax) return false;
+    }
+    if (words.length > 0) {
+      const haystack = normalizeText(`${row.item.ticker} ${row.item.companyName ?? ''} ${row.item.content}`);
+      if (!words.every((w) => haystack.includes(w))) return false;
+    }
+    return true;
+  });
+}
+
 export type SortKey = 'cost' | 'value' | 'yield';
 export type SortDir = 1 | -1;
 
