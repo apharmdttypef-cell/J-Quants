@@ -923,3 +923,364 @@ a {
   color: var(--text-muted);
   border: 1px solid var(--border);
 }
+
+/* 表のスクロール枠の中の絶対配置(.visually-hidden)が枠の外へはみ出して、ページ全体が横に
+   広がるのを防ぐ(予算から探すのカートで630pxまではみ出していた)。見た目は変わらない */
+.table-scroll,
+.budget-scroll {
+  position: relative;
+}
+
+/* InfoTipのタップ用ボタン(ホバーの無いタッチ端末だけで使う)。見出し・セルの文字と同じ見た目にする */
+.info-tip__button {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--text-muted);
+  border-radius: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* ---- スマホ幅(640px以下) ----
+   設計: docs/superpowers/specs/2026-12-07-responsive-design.md
+   PC幅の見た目を変えないため、スマホ用の指定はこの中にだけ書く。 */
+@media (max-width: 640px) {
+  /* ナビ: 1段目にアプリ名とログアウト、2段目にリンク(折り返さず、入りきらなければ横スクロール) */
+  .app-nav {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .app-nav__brand {
+    font-size: 0.98rem;
+  }
+
+  .app-nav__email {
+    display: none;
+  }
+
+  .app-nav__user .btn {
+    white-space: nowrap;
+    min-height: 44px;
+  }
+
+  .app-nav__links {
+    order: 3;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .app-nav__links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .app-main {
+    padding: 1rem;
+  }
+
+  .cutoff-banner {
+    flex-wrap: wrap;
+    gap: 0.2rem 0.6rem;
+  }
+
+  .gyakuhibu-tooltip {
+    width: min(320px, calc(100vw - 32px));
+  }
+
+  /* 表の中で文字が1文字ずつ折れないよう、文字の列に最小幅を付ける(表は枠の中で横スクロール) */
+  .table-scroll .data-table td.company-cell {
+    min-width: 7rem;
+  }
+
+  .table-scroll .data-table td.cell-wrap {
+    min-width: 11rem;
+  }
+
+  /* 優待クロス一覧: 折りたたんだ絞り込み欄 */
+  .mobile-filters {
+    margin-bottom: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .mobile-filters > summary {
+    padding: 0.75rem 0.9rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .mobile-filters__summary {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .mobile-filters .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0.25rem 0.9rem 0.9rem;
+  }
+
+  /* 判定・表示の行はインラインstyleでinline-flexにしているので、ここだけ上書きが要る */
+  .mobile-filters .filter-bar > label,
+  .mobile-filters .filter-bar > span {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .mobile-filters .filter-bar .input {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  /* 優待クロス一覧: カード表示 */
+  .card-sort {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .card-sort__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .card-sort__select {
+    width: 100%;
+    min-height: 44px;
+    font-family: var(--font-body);
+  }
+
+  .card-sort__dir {
+    min-height: 44px;
+    min-width: 6rem;
+    white-space: nowrap;
+  }
+
+  .yutai-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .yutai-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.8rem 0.9rem 0.2rem;
+  }
+
+  .yutai-card__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .yutai-card__name {
+    min-width: 0;
+    font-weight: 700;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .yutai-card__badges {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    max-width: 50%;
+  }
+
+  .yutai-card__badges .rsi-badge,
+  .yutai-card__badges .abolition-badge {
+    margin-left: 0;
+  }
+
+  .yutai-card__content {
+    margin: 0.3rem 0 0.6rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .yutai-card__facts,
+  .yutai-card__detail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem 0.75rem;
+    margin: 0;
+  }
+
+  .yutai-card__facts dt,
+  .yutai-card__detail dt {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+  }
+
+  .yutai-card__facts dd,
+  .yutai-card__detail dd {
+    margin: 0.1rem 0 0;
+  }
+
+  .yutai-card__big {
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
+  .yutai-card__more {
+    margin-top: 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .yutai-card__more > summary {
+    padding: 0.7rem 0;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .yutai-card__detail {
+    font-size: 0.88rem;
+    margin-bottom: 0.6rem;
+  }
+
+  .yutai-card__tse {
+    margin-bottom: 0.7rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--surface-alt);
+    border-radius: 8px;
+    font-size: 0.82rem;
+    line-height: 1.6;
+  }
+
+  .yutai-card__tse-title {
+    font-weight: 600;
+  }
+
+  /* 予算から探す */
+  .budget-note {
+    margin: 0;
+    max-width: none;
+  }
+
+  .budget-cart__bar {
+    padding: 0.75rem 1rem;
+  }
+
+  .budget-cart__totals {
+    gap: 0.4rem 1.25rem;
+  }
+
+  .budget-filters > .budget-field:first-child {
+    flex: 1 1 100%;
+  }
+
+  .budget-keyword {
+    width: 100%;
+  }
+
+  .budget-col-gyakuhibu {
+    display: none;
+  }
+
+  /* 購入予定(カート): 1銘柄ずつ縦に積む。項目名はdata-labelから左に出し、値は右に寄せる */
+  .budget-cart-table thead {
+    display: none;
+  }
+
+  .budget-cart-table,
+  .budget-cart-table tbody,
+  .budget-cart-table tr {
+    display: block;
+    width: 100%;
+  }
+
+  .budget-cart-table tr {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .budget-cart-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .budget-table.budget-cart-table td {
+    display: block;
+    max-width: none;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .budget-cart-table td[data-label]::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: 0.75rem;
+    font-size: 0.75rem;
+    line-height: 2;
+    color: var(--text-muted);
+  }
+
+  .budget-table.budget-cart-table td.company-cell {
+    text-align: left;
+    font-weight: 600;
+  }
+
+  .budget-cart-table td.company-cell::before {
+    content: none;
+  }
+
+  .budget-stepper__btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .budget-remove {
+    min-height: 44px;
+  }
+
+  /* 優待詳細: 予測カードを2列にする */
+  .forecast-cards {
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  }
+
+  /* 優待変更履歴: 会社名・開示タイトルが1文字ずつ折れないようにする */
+  .events-company {
+    min-width: 8rem;
+    white-space: normal !important;
+  }
+
+  .events-title {
+    min-width: 14rem;
+  }
+}

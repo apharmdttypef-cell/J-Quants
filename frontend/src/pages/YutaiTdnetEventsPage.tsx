@@ -50,13 +50,15 @@ export function YutaiTdnetEventsPage() {
                   <td style={{ textAlign: 'left' }}>
                     <Link to={`/yutai/${event.ticker}`}>{event.ticker}</Link>
                   </td>
-                  <td style={{ textAlign: 'left' }}>{event.companyName}</td>
+                  <td className="events-company" style={{ textAlign: 'left' }}>
+                    {event.companyName}
+                  </td>
                   <td>
                     <span className={`event-badge ${EVENT_TYPE_CLASS[event.eventType]}`}>
                       {EVENT_TYPE_LABEL[event.eventType]}
                     </span>
                   </td>
-                  <td className="cell-wrap" style={{ textAlign: 'left' }}>
+                  <td className="cell-wrap events-title" style={{ textAlign: 'left' }}>
                     {event.disclosureTitle}
                   </td>
                 </tr>

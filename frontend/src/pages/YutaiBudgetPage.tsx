@@ -214,7 +214,8 @@ export function YutaiBudgetPage() {
           <p className="budget-cart__empty">下の銘柄一覧で銘柄をクリックすると、ここに追加されます。株数はここで変えられます。</p>
         ) : (
           <div className="budget-scroll">
-            <table className="data-table budget-table">
+            {/* スマホ幅では1銘柄ずつ縦に積む(budget-cart-tableのCSS)。項目名はdata-labelで出す */}
+            <table className="data-table budget-table budget-cart-table">
               <thead>
                 <tr>
                   <th>銘柄</th>
@@ -234,15 +235,19 @@ export function YutaiBudgetPage() {
                   const unit = line.item.unitShares;
                   return (
                     <tr key={line.item.ticker}>
-                      <td className="company-cell">
+                      <td className="company-cell" data-label="銘柄">
                         <Link to={`/yutai/${line.item.ticker}`} className="ticker-card__code">
                           {line.item.ticker}
                         </Link>
                         <div>{name}</div>
                       </td>
-                      <td className="cell-wrap budget-left">{line.item.content}</td>
-                      <td className="num">{line.item.value !== null ? yen(line.item.value) : '—'}</td>
-                      <td className="budget-center">
+                      <td className="cell-wrap budget-left" data-label="優待内容">
+                        {line.item.content}
+                      </td>
+                      <td className="num" data-label="優待価値">
+                        {line.item.value !== null ? yen(line.item.value) : '—'}
+                      </td>
+                      <td className="budget-center" data-label="株数">
                         <div className="budget-stepper">
                           <button
                             type="button"
@@ -268,15 +273,15 @@ export function YutaiBudgetPage() {
                           <div className="budget-sub">優待は{line.item.requiredShares.toLocaleString('ja-JP')}株以上</div>
                         )}
                       </td>
-                      <td className="num">
+                      <td className="num" data-label="必要資金">
                         <strong>{yen(line.cost)}</strong>
                         <div className="budget-sub">@{yen(line.price.price)}/株</div>
                         {line.price.source === 'minInvestment' && <div className="budget-fallback">※終値なし・推定</div>}
                       </td>
-                      <td className="budget-left">
+                      <td className="budget-left" data-label="判定">
                         <StatusBadge item={line.item} />
                       </td>
-                      <td>
+                      <td className="budget-cart-table__actions">
                         <button
                           type="button"
                           className="btn budget-remove"
@@ -404,7 +409,7 @@ export function YutaiBudgetPage() {
                     </button>
                   </th>
                   <th className="budget-left">判定</th>
-                  <th>最大逆日歩</th>
+                  <th className="budget-col-gyakuhibu">最大逆日歩</th>
                 </tr>
               </thead>
               <tbody>
@@ -450,7 +455,9 @@ export function YutaiBudgetPage() {
                       <td className="budget-left">
                         <StatusBadge item={row.item} />
                       </td>
-                      <td className="num">{row.item.maxGyakuhibu !== null ? yen(row.item.maxGyakuhibu) : '—'}</td>
+                      <td className="num budget-col-gyakuhibu">
+                        {row.item.maxGyakuhibu !== null ? yen(row.item.maxGyakuhibu) : '—'}
+                      </td>
                     </tr>
                   );
                 })}

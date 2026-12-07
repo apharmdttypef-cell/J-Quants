@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table';
-import type { ColumnDef, VisibilityState } from '@tanstack/react-table';
-import * as HoverCard from '@radix-ui/react-hover-card';
+import type { ColumnDef, Table, VisibilityState } from '@tanstack/react-table';
 import { getLocalTradingCalendar, rightsDateForMonth, todayJst } from '../../../lambda/shared/trading-calendar';
 import { fetchYutaiForecastList } from '../api/client';
 import type { AbolitionNotice, RsiLabel, YutaiForecastListItem, YutaiForecastStatus, YutaiTseForecast } from '../api/types';
+import { InfoTip } from '../components/InfoTip';
 import { StatusNote } from '../components/StatusNote';
 import { formatFinancialYen } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import {
+  CARD_SORT_OPTIONS,
+  DEFAULT_SORT_ID,
+  MOBILE_QUERY,
+  sortingForColumn,
+  sortSelection,
+  summarizeListFilters,
+  toggleSortDirection,
+} from '../lib/yutai-list-view';
 import { RISK_STATUS_LABEL, riskStatusTitle } from '../lib/risk-status';
 import {
   crossColumns,
@@ -21,23 +31,9 @@ import {
 // 優待クロス一覧。旧「優待クロス」(/yutai)と旧「逆日歩予測」(/yutai/forecast)を統合した画面。
 // 判定の正本は逆日歩予測の判定(forecastStatus)で、APIもGET /yutai/forecastを使う。
 
-// 列見出しの意味を説明する簡易ツールチップ。詳細ページのホバーカードと同じ
-// gyakuhibu-hover/gyakuhibu-tooltipクラス(見た目・アニメーション)を再利用する。
+// 列見出しの意味を説明する簡易ツールチップ。マウスではホバー、タッチ端末ではタップで開く。
 function HeaderTooltip({ label, tooltip }: { label: string; tooltip: string }) {
-  return (
-    <HoverCard.Root openDelay={0}>
-      <HoverCard.Trigger asChild>
-        <span tabIndex={0} className="gyakuhibu-hover">
-          {label}
-        </span>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content className="gyakuhibu-tooltip" side="bottom" sideOffset={8}>
-          {tooltip}
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
-  );
+  return <InfoTip label={label}>{tooltip}</InfoTip>;
 }
 
 // 一覧の権利日は「今日以降で最も近い権利付き最終日」なので、当月の権利付き最終日を過ぎると当月の銘柄は
@@ -145,26 +141,26 @@ function formatGrowth(value: number | null): string {
   return value !== null ? `${value.toFixed(1)}倍` : '—';
 }
 
-// 想定逆日歩(現在需給)セルのホバー内容。
-function TseCellHover({ tse, children }: { tse: YutaiTseForecast; children: ReactNode }) {
+// 想定逆日歩(現在需給)の内訳。表のセルの吹き出しと、カードの「詳しく」の中で共用する。
+function TseBreakdown({ tse }: { tse: YutaiTseForecast }) {
   const ratio = tse.excessRatio !== null && Number.isFinite(tse.excessRatio) ? tse.excessRatio.toFixed(2) : '—';
   return (
-    <HoverCard.Root openDelay={0}>
-      <HoverCard.Trigger asChild>
-        <span tabIndex={0} className="gyakuhibu-hover">
-          {children}
-        </span>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content className="gyakuhibu-tooltip" side="bottom" sideOffset={8}>
-          <div>日証金の貸借取引残高 {tse.snapshotDate} 時点(権利日{tse.lagDays}日前)</div>
-          <div>貸株超過率: {ratio}(ビン: {tse.bin ?? '—'})</div>
-          <div>発生確率: {formatPercent(tse.pOccur)}</div>
-          <div>想定逆日歩(最悪): {formatYenOrDash(tse.forecastP90)}</div>
-          <div>現在需給の判定: {RISK_STATUS_LABEL[tse.forecastStatus]}</div>
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
+    <>
+      <div>日証金の貸借取引残高 {tse.snapshotDate} 時点(権利日{tse.lagDays}日前)</div>
+      <div>貸株超過率: {ratio}(ビン: {tse.bin ?? '—'})</div>
+      <div>発生確率: {formatPercent(tse.pOccur)}</div>
+      <div>想定逆日歩(最悪): {formatYenOrDash(tse.forecastP90)}</div>
+      <div>現在需給の判定: {RISK_STATUS_LABEL[tse.forecastStatus]}</div>
+    </>
+  );
+}
+
+// 想定逆日歩(現在需給)セルの吹き出し。
+function TseCellHover({ tse, children }: { tse: YutaiTseForecast; children: ReactNode }) {
+  return (
+    <InfoTip label={children}>
+      <TseBreakdown tse={tse} />
+    </InfoTip>
   );
 }
 
@@ -374,8 +370,15 @@ const KEYWORD_DEBOUNCE_MS = 400;
 // 変わらなくてもJSXツリーの再構築・差分比較コストがスマホで無視できないほど重くなる。
 // onChangeはデバウンス後にしか呼ばれないため、親は実際に検索条件が変わった時だけ
 // 再レンダーすればよい。
-function KeywordFilterInput({ onDebouncedChange }: { onDebouncedChange: (value: string) => void }) {
-  const [value, setValue] = useState('');
+// initialは、画面幅が変わって絞り込み欄が作り直されたときに、入力済みの語を消さないためのもの。
+function KeywordFilterInput({
+  initial,
+  onDebouncedChange,
+}: {
+  initial: string;
+  onDebouncedChange: (value: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
 
   useEffect(() => {
     const timer = setTimeout(() => onDebouncedChange(value), KEYWORD_DEBOUNCE_MS);
@@ -392,6 +395,122 @@ function KeywordFilterInput({ onDebouncedChange }: { onDebouncedChange: (value: 
 const DEFAULT_STATUSES: ReadonlySet<YutaiForecastStatus> = new Set(['caution', 'safe', 'general-only', 'na']);
 const ALL_STATUSES: readonly YutaiForecastStatus[] = ['danger', 'caution', 'safe', 'general-only', 'na'];
 
+// カードの「詳しく」に並べる列(表の「詳細」表示の列と、基本表示の残りの列)。
+const CARD_DETAIL_COLUMN_IDS = [
+  'forecastP50',
+  'pOccur',
+  'lendingGrowth4w',
+  'maxGyakuhibu',
+  'closePrice',
+  'value',
+  'requiredShares',
+  'crossEligible',
+  'requiredInvestment',
+  'lastGyakuhibu',
+] as const;
+
+// カード表示の並び替え。表の見出しクリックと同じ並び替え状態(table)を操作する。
+function CardSortControls({ table }: { table: Table<YutaiForecastListItem> }) {
+  const selection = sortSelection(table.getState().sorting);
+  const isDefault = selection.id === DEFAULT_SORT_ID;
+  return (
+    <div className="card-sort">
+      <label className="card-sort__field">
+        並び順
+        <select
+          className="input card-sort__select"
+          value={selection.id}
+          onChange={(e) => {
+            const id = e.target.value;
+            // 見出しを初めて押したときと同じ向きから始める
+            const firstDesc = id !== DEFAULT_SORT_ID && table.getColumn(id)?.getFirstSortDir() === 'desc';
+            table.setSorting(sortingForColumn(id, firstDesc));
+          }}
+        >
+          {CARD_SORT_OPTIONS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="btn card-sort__dir"
+        disabled={isDefault}
+        onClick={() => table.setSorting((prev) => toggleSortDirection(prev))}
+        aria-label={isDefault ? '並び順の向き' : `${selection.desc ? '降順' : '昇順'}(押すと${selection.desc ? '昇順' : '降順'})`}
+      >
+        {isDefault ? '—' : selection.desc ? '降順 ▼' : '昇順 ▲'}
+      </button>
+    </div>
+  );
+}
+
+// スマホ幅の一覧。1銘柄=1カード。表と同じ行モデル(絞り込み・並び替え後)を使い、
+// 値の書式も表のセル・見出しの描画をそのまま使う(表とカードで見え方を変えない)。
+function YutaiCardList({ table }: { table: Table<YutaiForecastListItem> }) {
+  const headers = new Map(table.getFlatHeaders().map((h) => [h.column.id, h]));
+  const label = (id: string) => {
+    const header = headers.get(id);
+    return header ? flexRender(header.column.columnDef.header, header.getContext()) : id;
+  };
+  return (
+    <ul className="yutai-cards">
+      {table.getRowModel().rows.map((row) => {
+        const cells = new Map(row.getAllCells().map((c) => [c.column.id, c]));
+        const cell = (id: string) => {
+          const c = cells.get(id);
+          return c ? flexRender(c.column.columnDef.cell, c.getContext()) : null;
+        };
+        const tse = row.original.tseForecast;
+        return (
+          <li key={row.id} className="yutai-card">
+            <div className="yutai-card__head">
+              <div className="yutai-card__name">{cell('company')}</div>
+              <div className="yutai-card__badges">{cell('judgment')}</div>
+            </div>
+            <p className="yutai-card__content">{row.original.content}</p>
+            <dl className="yutai-card__facts">
+              <div>
+                <dt>権利日</dt>
+                <dd className="num">{cell('rightsDate')}</dd>
+              </div>
+              <div>
+                <dt>{label('forecastP90')}</dt>
+                <dd className="num yutai-card__big">{cell('forecastP90')}</dd>
+              </div>
+              {tse && tse.forecastP50 !== null && (
+                <div>
+                  <dt>{label('tseForecastP50')}</dt>
+                  <dd className="num yutai-card__big">{cell('tseForecastP50')}</dd>
+                </div>
+              )}
+            </dl>
+            <details className="yutai-card__more">
+              <summary>詳しく</summary>
+              <dl className="yutai-card__detail">
+                {CARD_DETAIL_COLUMN_IDS.map((id) => (
+                  <div key={id}>
+                    <dt>{label(id)}</dt>
+                    <dd className="num">{cell(id)}</dd>
+                  </div>
+                ))}
+              </dl>
+              {tse && (
+                <div className="yutai-card__tse">
+                  <div className="yutai-card__tse-title">想定逆日歩(現在需給)の内訳</div>
+                  <TseBreakdown tse={tse} />
+                </div>
+              )}
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function YutaiListPage() {
   const navigate = useNavigate();
   const defaultRange = defaultRightsRange();
@@ -400,6 +519,8 @@ export function YutaiListPage() {
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [selectedStatuses, setSelectedStatuses] = useState<ReadonlySet<YutaiForecastStatus>>(DEFAULT_STATUSES);
   const [viewMode, setViewMode] = useState<ViewMode>(loadViewMode);
+  // 640px以下はカード表示(表とカードは片方だけ描画する)
+  const isMobile = useMediaQuery(MOBILE_QUERY);
 
   const [crossFilters, setCrossFilters] = useState<CrossFilterState>(EMPTY_CROSS_FILTERS);
 
@@ -457,9 +578,10 @@ export function YutaiListPage() {
   );
 
   const columns = useMemo(() => buildColumns(), []);
+  // カードは全項目を「詳しく」に持つので、カード表示では全列を見える扱いにする(見出しの描画に使う)
   const columnVisibility = useMemo<VisibilityState>(
-    () => Object.fromEntries(DETAIL_ONLY_COLUMN_IDS.map((id) => [id, viewMode === 'detail'])),
-    [viewMode],
+    () => Object.fromEntries(DETAIL_ONLY_COLUMN_IDS.map((id) => [id, viewMode === 'detail' || isMobile])),
+    [viewMode, isMobile],
   );
 
   const table = useReactTable({
@@ -469,6 +591,55 @@ export function YutaiListPage() {
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
+
+  const filterSummary = summarizeListFilters({
+    rightsDateFrom,
+    rightsDateTo,
+    keyword: debouncedKeyword,
+    selectedStatuses,
+    allStatuses: ALL_STATUSES,
+    statusLabels: RISK_STATUS_LABEL,
+    ...crossFilters,
+  });
+
+  // 絞り込み欄。PCではそのまま、スマホでは折りたたんで出す(中身は同じ)。
+  const filterBar = (
+    <div className="filter-bar">
+      <label>
+        権利日(開始):{' '}
+        <input type="date" className="input" value={rightsDateFrom} onChange={(e) => setRightsDateFrom(e.target.value)} />
+      </label>
+      <label>
+        権利日(終了):{' '}
+        <input type="date" className="input" value={rightsDateTo} onChange={(e) => setRightsDateTo(e.target.value)} />
+      </label>
+      <label>
+        キーワード: <KeywordFilterInput initial={debouncedKeyword} onDebouncedChange={setDebouncedKeyword} />
+      </label>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
+        判定:
+        {ALL_STATUSES.map((status) => (
+          <label key={status} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: 400 }}>
+            <input type="checkbox" checked={selectedStatuses.has(status)} onChange={() => toggleStatus(status)} />
+            {RISK_STATUS_LABEL[status]}
+          </label>
+        ))}
+      </span>
+      <YutaiCrossFilters state={crossFilters} onChange={setCrossFilters} />
+      {/* 基本/詳細の切り替えはカード表示では意味が無い(カードは全項目を「詳しく」に持つ) */}
+      {!isMobile && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
+          表示:
+          {(['basic', 'detail'] as const).map((mode) => (
+            <label key={mode} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: 400 }}>
+              <input type="radio" name="yutai-view-mode" checked={viewMode === mode} onChange={() => changeViewMode(mode)} />
+              {mode === 'basic' ? '基本' : '詳細'}
+            </label>
+          ))}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -496,38 +667,17 @@ export function YutaiListPage() {
         </div>
       )}
 
-      <div className="filter-bar">
-        <label>
-          権利日(開始):{' '}
-          <input type="date" className="input" value={rightsDateFrom} onChange={(e) => setRightsDateFrom(e.target.value)} />
-        </label>
-        <label>
-          権利日(終了):{' '}
-          <input type="date" className="input" value={rightsDateTo} onChange={(e) => setRightsDateTo(e.target.value)} />
-        </label>
-        <label>
-          キーワード: <KeywordFilterInput onDebouncedChange={setDebouncedKeyword} />
-        </label>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
-          判定:
-          {ALL_STATUSES.map((status) => (
-            <label key={status} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: 400 }}>
-              <input type="checkbox" checked={selectedStatuses.has(status)} onChange={() => toggleStatus(status)} />
-              {RISK_STATUS_LABEL[status]}
-            </label>
-          ))}
-        </span>
-        <YutaiCrossFilters state={crossFilters} onChange={setCrossFilters} />
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
-          表示:
-          {(['basic', 'detail'] as const).map((mode) => (
-            <label key={mode} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: 400 }}>
-              <input type="radio" name="yutai-view-mode" checked={viewMode === mode} onChange={() => changeViewMode(mode)} />
-              {mode === 'basic' ? '基本' : '詳細'}
-            </label>
-          ))}
-        </span>
-      </div>
+      {isMobile ? (
+        // スマホでは折りたたむ(開いたままだと一覧の1件目がかなり下になるため)
+        <details className="mobile-filters">
+          <summary>
+            絞り込み: <span className="mobile-filters__summary">{filterSummary}</span>
+          </summary>
+          {filterBar}
+        </details>
+      ) : (
+        filterBar
+      )}
 
       {listState.loading && <StatusNote kind="loading" message="読み込み中…" />}
       {listState.error && <StatusNote kind="error" message={`取得に失敗しました: ${listState.error.message}`} />}
@@ -535,7 +685,14 @@ export function YutaiListPage() {
         <StatusNote kind="empty" message="条件に一致する優待銘柄がありません。" />
       )}
 
-      {listState.data && sortedTickers.length > 0 && (
+      {listState.data && sortedTickers.length > 0 && isMobile && (
+        <>
+          <CardSortControls table={table} />
+          <YutaiCardList table={table} />
+        </>
+      )}
+
+      {listState.data && sortedTickers.length > 0 && !isMobile && (
         <div className="table-scroll">
           <table className="data-table">
             <thead>
