@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { readFileSync } from 'fs';
 import * as path from 'path';
-import { JQuantsStack } from '../lib/j-quants-stack';
+import { JQuantsStack, validationRetentionDays } from '../lib/j-quants-stack';
 
 // 共有パスワード(APP_PASSWORD)は廃止済み。スタックの合成に環境変数は不要
 // (通知先メールはSSM Parameter Storeからデプロイ時に解決される)。
@@ -1171,4 +1171,80 @@ test('schedules the two one-time actuals-fetch runs via EventBridge Scheduler at
 
   const schedules = template.findResources('AWS::Scheduler::Schedule');
   expect(Object.keys(schedules)).toHaveLength(4);
+});
+
+test('the validation bucket retention counts days to 2026-12-31 JST, and stays at least one day afterwards', () => {
+  expect(validationRetentionDays(new Date('2026-12-08T12:00:00+09:00'))).toBe(24);
+  expect(validationRetentionDays(new Date('2026-12-31T12:00:00+09:00'))).toBe(1);
+  // 期限後もsynthが止まらない(Object Lockは1日未満を受け付けない)
+  expect(validationRetentionDays(new Date('2027-01-01T00:00:01+09:00'))).toBe(1);
+  expect(validationRetentionDays(new Date('2027-06-01T00:00:00+09:00'))).toBe(1);
+});
+
+// 1回の合成でまとめて確認する(全Lambdaをesbuildで束ねるので合成は遅い)。
+describe('security hardening', () => {
+  let template: Template;
+  beforeAll(() => {
+    template = synth();
+  });
+
+  test('CloudFront returns CSP, HSTS, frame-deny, nosniff and a referrer policy', () => {
+    template.hasResourceProperties('AWS::CloudFront::ResponseHeadersPolicy', {
+      ResponseHeadersPolicyConfig: Match.objectLike({
+        SecurityHeadersConfig: {
+          ContentSecurityPolicy: { ContentSecurityPolicy: Match.anyValue(), Override: true },
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true, Override: true },
+          FrameOptions: { FrameOption: 'DENY', Override: true },
+          ContentTypeOptions: { Override: true },
+          ReferrerPolicy: { ReferrerPolicy: 'strict-origin-when-cross-origin', Override: true },
+        },
+      }),
+    });
+    template.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({
+        DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: Match.anyValue() }),
+      }),
+    });
+  });
+
+  test('the CSP only allows our own scripts and the API, Cognito and Google Fonts hosts', () => {
+    const policies = template.findResources('AWS::CloudFront::ResponseHeadersPolicy');
+    const csp = JSON.stringify(
+      Object.values(policies)[0].Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy
+        .ContentSecurityPolicy,
+    );
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain('https://*.execute-api.');
+    expect(csp).toContain('https://cognito-idp.');
+    expect(csp).toContain('https://jquants-beta-vqvfk.auth.');
+    expect(csp).toContain('https://fonts.googleapis.com');
+    expect(csp).toContain('font-src https://fonts.gstatic.com');
+    expect(csp).not.toContain('unsafe-eval');
+  });
+
+  test('every API route is throttled by the default stage', () => {
+    template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: '$default',
+      DefaultRouteSettings: { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 },
+    });
+  });
+
+  test('every app Lambda keeps its logs for one year', () => {
+    const functions = template.findResources('AWS::Lambda::Function');
+    const retentions = Object.values(template.findResources('Custom::LogRetention'));
+    expect(retentions.length).toBeGreaterThanOrEqual(13);
+    for (const r of retentions) expect(r.Properties.RetentionInDays).toBe(365);
+    // LogRetentionの対象はアプリのLambdaすべて(CDKが作る補助Lambdaを除く)
+    const targeted = new Set(retentions.map((r) => JSON.stringify(r.Properties.LogGroupName)));
+    const appFunctionIds = Object.entries(functions)
+      .filter(([, f]) => !JSON.stringify(f.Properties.Handler ?? '').includes('__entrypoint__'))
+      .filter(([id]) => !id.startsWith('LogRetention') && !id.startsWith('CustomS3AutoDeleteObjects'))
+      .map(([id]) => id);
+    expect(appFunctionIds.length).toBe(retentions.length);
+    for (const id of appFunctionIds) {
+      expect([...targeted].some((name) => name.includes(`"Ref":"${id}"`))).toBe(true);
+    }
+  });
 });

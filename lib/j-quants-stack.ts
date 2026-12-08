@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as cdk from 'aws-cdk-lib/core';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as sns from 'aws-cdk-lib/aws-sns';
@@ -32,6 +33,46 @@ export const ALERT_EMAIL_PARAMETER_NAME = '/j-quants/alert-email';
 
 // 逆日歩予測MCPに入れてよいCognito subの許可リスト(カンマ区切り。'none'なら誰も通さない)を置くSSMパラメータ名。
 export const MCP_ALLOWED_SUBS_PARAMETER_NAME = '/j-quants/mcp-allowed-subs';
+
+// Lambdaのログ(CloudWatch Logs)の保存期間。ログには呼び出し元のCognito subも残るので無期限にしない。
+export const LAMBDA_LOG_RETENTION = logs.RetentionDays.ONE_YEAR;
+
+// API Gatewayのルートごとの呼び出し上限(全利用者の合計)。一覧APIは呼ぶたびに全件Scanし、
+// MCPの入口は認証前のリクエストでもLambdaまで届くので、連打されても料金が膨らまないようにする。
+// 画面は1ページで数件を並行して呼ぶだけなので、この値で普段の利用は止まらない。
+export const API_THROTTLE = { rateLimit: 10, burstLimit: 20 };
+
+// フロント(CloudFront)が返すContent-Security-Policy。ログインのトークンをsessionStorageに置いているので、
+// 万一スクリプトを差し込まれても外へ送れず、外部のスクリプトも読み込めないようにする。
+// 接続先はAPI(execute-api)とCognito(OIDCメタデータ・トークン交換)、フォントはGoogle Fonts。
+// APIのURLはAPI側がCloudFrontのドメインをCORSに使うため(循環参照になる)ここでは参照せず、
+// リージョン内のexecute-apiをワイルドカードで許可する。
+// style-srcの'unsafe-inline'はRadix(ポップアップ)などが<style>を差し込むことがあるため。
+export function frontendContentSecurityPolicy(region: string, cognitoDomainPrefix: string): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
+    "img-src 'self' data:",
+    `connect-src 'self' https://*.execute-api.${region}.amazonaws.com https://cognito-idp.${region}.amazonaws.com ` +
+      `https://${cognitoDomainPrefix}.auth.${region}.amazoncognito.com`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
+// 精度検証バケットの既定の保持日数(デプロイ時点から2026-12-31 JSTの終わりまで)。保持期限は
+// 書き込み時に各オブジェクトへ固定されるので、この値が変わっても既存のスナップショットの保護は変わらない。
+// 期限を過ぎると日数が0以下になり、Object Lockは1日未満を受け付けずsynth(とデプロイ・テスト)が
+// 止まるので、最低1日にする。
+export function validationRetentionDays(now: Date): number {
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const days = Math.ceil((new Date('2026-12-31T23:59:59+09:00').getTime() - now.getTime()) / msPerDay);
+  return Math.max(1, days);
+}
 
 export class JQuantsStack extends cdk.Stack {
   public readonly stockPricesTable: dynamodb.Table;
@@ -149,9 +190,9 @@ export class JQuantsStack extends cdk.Stack {
     // Lambdaロールには s3:BypassGovernanceRetention を付与しない(誤って上書き・削除できないように)。
     this.gyakuhibuValidationBucket = new s3.Bucket(this, 'GyakuhibuValidationBucket', {
       objectLockEnabled: true,
-      objectLockDefaultRetention: s3.ObjectLockRetention.governance(cdk.Duration.days(
-        Math.ceil((new Date('2026-12-31T23:59:59+09:00').getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
-      )),
+      objectLockDefaultRetention: s3.ObjectLockRetention.governance(
+        cdk.Duration.days(validationRetentionDays(new Date())),
+      ),
       versioned: true,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -599,11 +640,33 @@ export class JQuantsStack extends cdk.Stack {
 
     // 静的ファイルは公開で配信する。バンドルに秘密情報は無く、データは全てAPI側
     // (Cognito JWT authorizer)で守っている。
+    // セキュリティ用のレスポンスヘッダー(CSP・HSTS・埋め込み禁止・MIME判定の固定・Referrer)を付ける。
+    const frontendHeadersPolicy = new cloudfront.ResponseHeadersPolicy(this, 'FrontendSecurityHeaders', {
+      comment: 'J-Quants frontend security headers',
+      securityHeadersBehavior: {
+        contentSecurityPolicy: {
+          contentSecurityPolicy: frontendContentSecurityPolicy(this.region, COGNITO_DOMAIN_PREFIX),
+          override: true,
+        },
+        strictTransportSecurity: {
+          accessControlMaxAge: cdk.Duration.days(365),
+          includeSubdomains: true,
+          override: true,
+        },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        contentTypeOptions: { override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+      },
+    });
     this.distribution = new cloudfront.Distribution(this, 'FrontendDistribution', {
       defaultRootObject: 'index.html',
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.frontendBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        responseHeadersPolicy: frontendHeadersPolicy,
       },
       // SPA(React Router)のクライアントサイドルーティングのため、
       // 存在しないパスもindex.htmlにフォールバックさせる。
@@ -749,6 +812,12 @@ export class JQuantsStack extends cdk.Stack {
         allowHeaders: ['Content-Type', 'Authorization'],
       },
     });
+    // HttpApiが作る既定ステージ($default)は回数上限を受け取らないので、L1で全ルートの既定値を設定する。
+    const defaultStage = this.api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
+    defaultStage.defaultRouteSettings = {
+      throttlingRateLimit: API_THROTTLE.rateLimit,
+      throttlingBurstLimit: API_THROTTLE.burstLimit,
+    };
 
     this.api.addRoutes({
       path: '/tickers/{ticker}/prices',
@@ -793,6 +862,18 @@ export class JQuantsStack extends cdk.Stack {
       '/.well-known/openid-configuration',
     ]) {
       this.api.addRoutes({ path: metadataPath, methods: [apigwv2.HttpMethod.GET], integration: mcpIntegration, authorizer: noAuth });
+    }
+
+    // 全Lambdaのロググループ(/aws/lambda/<関数名>、Lambdaが自動で作った既存のもの)に保存期間を設定する。
+    // logRetentionプロパティは非推奨で、logGroupに差し替えると既存のログと別のロググループになるため、
+    // 既存のロググループに保存期間を付けるLogRetentionを関数ごとに置く。
+    // LogRetention自身もLambdaを作るので、先に一覧を取ってから置く。
+    const appFunctions = this.node.findAll().filter((c): c is lambda.Function => c instanceof lambda.Function);
+    for (const fn of appFunctions) {
+      new logs.LogRetention(fn, 'LogRetention', {
+        logGroupName: `/aws/lambda/${fn.functionName}`,
+        retention: LAMBDA_LOG_RETENTION,
+      });
     }
 
     new cdk.CfnOutput(this, 'ApiEndpoint', { value: this.api.apiEndpoint });

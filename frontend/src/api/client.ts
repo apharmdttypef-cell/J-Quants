@@ -64,7 +64,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function fetchPrices(ticker: string): Promise<PricesResponse> {
-  return request(`/tickers/${ticker}/prices?range=12w`);
+  return request(`/tickers/${encodeURIComponent(ticker)}/prices?range=12w`);
 }
 
 export interface YutaiListParams {
@@ -92,11 +92,11 @@ function setCrossParams(query: URLSearchParams, params: YutaiListParams): void {
 }
 
 export function fetchYutaiDetail(ticker: string): Promise<YutaiDetail> {
-  return request(`/yutai/${ticker}`);
+  return request(`/yutai/${encodeURIComponent(ticker)}`);
 }
 
 export function fetchYutaiMarginTrend(ticker: string): Promise<MarginTrendResponse> {
-  return request(`/yutai/${ticker}/margin-trend`);
+  return request(`/yutai/${encodeURIComponent(ticker)}/margin-trend`);
 }
 
 export function fetchYutaiTdnetEvents(): Promise<YutaiTdnetEventsResponse> {
@@ -118,5 +118,5 @@ export function fetchYutaiForecastList(params: YutaiForecastListParams): Promise
 }
 
 export function fetchYutaiForecastDetail(ticker: string): Promise<YutaiForecastDetail> {
-  return request(`/yutai/${ticker}/forecast`);
+  return request(`/yutai/${encodeURIComponent(ticker)}/forecast`);
 }
