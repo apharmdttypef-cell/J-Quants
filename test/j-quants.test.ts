@@ -1224,11 +1224,24 @@ describe('security hardening', () => {
     expect(csp).not.toContain('unsafe-eval');
   });
 
-  test('every API route is throttled by the default stage', () => {
+  test('the login routes get a high cost cap, and only the routes without login are throttled low', () => {
+    // 上限はJWT検証より前にかかるので、ログインが要るルートを低くすると偽トークンの連打で締め出せてしまう
+    const mcpLimit = { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 };
     template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       StageName: '$default',
-      DefaultRouteSettings: { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 },
+      DefaultRouteSettings: { ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100 },
+      RouteSettings: {
+        'POST /mcp': mcpLimit,
+        'GET /mcp': mcpLimit,
+        'GET /.well-known/oauth-protected-resource': mcpLimit,
+        'GET /.well-known/oauth-protected-resource/mcp': mcpLimit,
+        'GET /.well-known/oauth-authorization-server': mcpLimit,
+        'GET /.well-known/openid-configuration': mcpLimit,
+      },
     });
+    // RouteSettingsが参照するルートより後にステージを作る
+    const stage = Object.values(template.findResources('AWS::ApiGatewayV2::Stage'))[0];
+    expect(stage.DependsOn).toEqual(expect.arrayContaining([expect.stringMatching(/^JQuantsApiPOSTmcp/)]));
   });
 
   test('every app Lambda keeps its logs for one year', () => {

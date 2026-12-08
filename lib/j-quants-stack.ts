@@ -37,10 +37,13 @@ export const MCP_ALLOWED_SUBS_PARAMETER_NAME = '/j-quants/mcp-allowed-subs';
 // Lambdaのログ(CloudWatch Logs)の保存期間。ログには呼び出し元のCognito subも残るので無期限にしない。
 export const LAMBDA_LOG_RETENTION = logs.RetentionDays.ONE_YEAR;
 
-// API Gatewayのルートごとの呼び出し上限(全利用者の合計)。一覧APIは呼ぶたびに全件Scanし、
-// MCPの入口は認証前のリクエストでもLambdaまで届くので、連打されても料金が膨らまないようにする。
-// 画面は1ページで数件を並行して呼ぶだけなので、この値で普段の利用は止まらない。
-export const API_THROTTLE = { rateLimit: 10, burstLimit: 20 };
+// API Gatewayの呼び出し上限。上限はルートごとに別々に数えられ、JWTの検証より前にかかる
+// (偽のトークンでの連打も数に入る)。そのため、ログインが要るルートの上限を低くすると、第三者が
+// 偽トークンで連打するだけで正規の利用者を429で締め出せてしまう。ログインが要るルートは
+// 暴走時の料金の歯止めとして高めにし、認証前のリクエストでもLambdaまで届くMCPとOAuthメタデータの
+// ルートだけを低く抑える(ルートが別なので、MCPが連打されても画面のAPIは止まらない)。
+export const API_THROTTLE = { rateLimit: 50, burstLimit: 100 };
+export const MCP_THROTTLE = { rateLimit: 5, burstLimit: 10 };
 
 // フロント(CloudFront)が返すContent-Security-Policy。ログインのトークンをsessionStorageに置いているので、
 // 万一スクリプトを差し込まれても外へ送れず、外部のスクリプトも読み込めないようにする。
@@ -812,7 +815,8 @@ export class JQuantsStack extends cdk.Stack {
         allowHeaders: ['Content-Type', 'Authorization'],
       },
     });
-    // HttpApiが作る既定ステージ($default)は回数上限を受け取らないので、L1で全ルートの既定値を設定する。
+    // HttpApiが作る既定ステージ($default)は回数上限を受け取らないので、L1で全ルートの既定値を設定する
+    // (MCPのルートは下で個別に低くする)。
     const defaultStage = this.api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
     defaultStage.defaultRouteSettings = {
       throttlingRateLimit: API_THROTTLE.rateLimit,
@@ -854,15 +858,23 @@ export class JQuantsStack extends cdk.Stack {
     // MCPとOAuthメタデータはオーソライザー無し。認証はLambda内で行う(JWTオーソライザーは401に
     // WWW-Authenticateを付けられず、claude.aiのOAuth検出が始まらないため)。
     const noAuth = new apigwv2.HttpNoneAuthorizer();
-    this.api.addRoutes({ path: '/mcp', methods: [apigwv2.HttpMethod.POST, apigwv2.HttpMethod.GET], integration: mcpIntegration, authorizer: noAuth });
+    const noAuthRoutes = this.api.addRoutes({ path: '/mcp', methods: [apigwv2.HttpMethod.POST, apigwv2.HttpMethod.GET], integration: mcpIntegration, authorizer: noAuth });
     for (const metadataPath of [
       '/.well-known/oauth-protected-resource',
       '/.well-known/oauth-protected-resource/mcp',
       '/.well-known/oauth-authorization-server',
       '/.well-known/openid-configuration',
     ]) {
-      this.api.addRoutes({ path: metadataPath, methods: [apigwv2.HttpMethod.GET], integration: mcpIntegration, authorizer: noAuth });
+      noAuthRoutes.push(...this.api.addRoutes({ path: metadataPath, methods: [apigwv2.HttpMethod.GET], integration: mcpIntegration, authorizer: noAuth }));
     }
+    // ログイン不要のルート(認証前でもLambdaまで届く)だけ低い上限にする。ステージが参照するルートが
+    // 先に作られている必要があるので、ステージをルートの後に作らせる。
+    // HttpRouteはルートキーを公開しないので、L1(CfnRoute)のrouteKey('POST /mcp'など)を使う。
+    defaultStage.routeSettings = Object.fromEntries(noAuthRoutes.map((route) => [
+      (route.node.defaultChild as apigwv2.CfnRoute).routeKey,
+      { ThrottlingRateLimit: MCP_THROTTLE.rateLimit, ThrottlingBurstLimit: MCP_THROTTLE.burstLimit },
+    ]));
+    for (const route of noAuthRoutes) defaultStage.node.addDependency(route);
 
     // 全Lambdaのロググループ(/aws/lambda/<関数名>、Lambdaが自動で作った既存のもの)に保存期間を設定する。
     // logRetentionプロパティは非推奨で、logGroupに差し替えると既存のログと別のロググループになるため、

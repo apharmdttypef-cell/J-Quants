@@ -9,7 +9,7 @@
 |---|---|---|
 | フロントの依存の脆弱性 | react-router-dom 7.18.2 → 7.18.7、vite 8.2.1 → 8.2.6(どちらも公開から2週間以上の版)。nanoid・source-map-jsも修正版へ。`npm audit` 0件 | frontend/package.json |
 | 配信のセキュリティヘッダー | CloudFrontのResponseHeadersPolicyでCSP・HSTS(1年、サブドメイン込み)・X-Frame-Options DENY・nosniff・Referrer-Policy(strict-origin-when-cross-origin)を返す | lib/j-quants-stack.ts `frontendContentSecurityPolicy` |
-| APIの回数上限 | HTTP APIの既定ステージに全ルート共通で毎秒10件・バースト20件 | lib/j-quants-stack.ts `API_THROTTLE` |
+| APIの回数上限 | ログインが要るルートは毎秒50件・バースト100件、ログイン不要のMCP・OAuthメタデータのルートは毎秒5件・バースト10件 | lib/j-quants-stack.ts `API_THROTTLE` `MCP_THROTTLE` |
 | ログの保存期間 | 全Lambdaのロググループ(既存の`/aws/lambda/<関数名>`)を1年に | lib/j-quants-stack.ts `LAMBDA_LOG_RETENTION` |
 | 銘柄コードのエスケープ | フロントのAPI呼び出しで銘柄コードを`encodeURIComponent`する | frontend/src/api/client.ts |
 | 精度検証バケットの保持日数 | 2026-12-31を過ぎると日数が0以下になり、synth(デプロイ・CDKテスト)が止まる問題を、最低1日にして回避 | lib/j-quants-stack.ts `validationRetentionDays` |
@@ -28,8 +28,13 @@
 
 ### 回数上限の値
 
-画面は1ページで数件を並行して呼ぶだけで、利用者は数人。毎秒10件・バースト20件で普段の利用は止まらない。
-超えるとAPI Gatewayが429を返す(Lambdaは呼ばれない)。
+上限はルートごとに別々に数えられ、JWTの検証より前にかかる(偽のトークンでの連打も数に入る)。
+最初は全ルート毎秒10件にしたが、それだと第三者が偽トークンで一覧APIを連打するだけで正規の利用者を429で
+締め出せてしまう(上限が無ければ偽トークンは401で弾かれるだけで料金もかからない)と自動レビューで指摘された。
+そこで、ログインが要るルートは暴走時の料金の歯止めとして高め(毎秒50件・バースト100件)にし、
+認証前のリクエストでもLambdaまで届くMCPとOAuthメタデータのルートだけを毎秒5件・バースト10件にした。
+ルートが別なので、MCPが連打されても画面のAPIは止まらない。超えるとAPI Gatewayが429を返す(Lambdaは呼ばれない)。
+IPごとの上限(WAF)はHTTP APIに直接付けられず、CloudFrontを前に置く必要があるので見送った。
 
 ### ログの保存期間
 
