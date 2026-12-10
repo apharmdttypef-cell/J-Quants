@@ -221,7 +221,7 @@ test('creates the price batch Lambda wired to the price/yutai tables (not financ
 
   template.hasResourceProperties('AWS::Lambda::Function', {
     Handler: 'index.handler',
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs24.x',
     Environment: {
       Variables: Match.exact({
         TABLE_NAME: Match.anyValue(),
@@ -635,7 +635,7 @@ test('creates the gyakuhibu-forecast-batch Lambda wired to master/actual/margin/
 
   template.hasResourceProperties('AWS::Lambda::Function', {
     Handler: 'index.handler',
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs24.x',
     Timeout: 840, // 14 minutes in seconds
     Environment: {
       Variables: Match.exact({
@@ -952,7 +952,7 @@ test('creates the ForecastSnapshotFunction wired to master/actual/price tables, 
 
   template.hasResourceProperties('AWS::Lambda::Function', {
     Handler: 'index.handler',
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs24.x',
     Timeout: 840, // 14 minutes in seconds
     MemorySize: 512,
     Environment: {
@@ -1083,7 +1083,7 @@ test('creates the ForecastActualsFunction wired to the actual table and the vali
 
   template.hasResourceProperties('AWS::Lambda::Function', {
     Handler: 'index.handler',
-    Runtime: 'nodejs22.x',
+    Runtime: 'nodejs24.x',
     Timeout: 840, // 14 minutes in seconds
     MemorySize: 512,
     Environment: {

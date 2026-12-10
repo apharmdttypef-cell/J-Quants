@@ -205,7 +205,7 @@ export class JQuantsStack extends cdk.Stack {
     const priceBatchFn = new nodejs.NodejsFunction(this, 'PriceBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'price-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // SoftHompoの日次ファイル(東証全銘柄分)を直近7日分取り、優待銘柄の行だけ書く。
       timeout: cdk.Duration.minutes(14),
       memorySize: 256,
@@ -243,7 +243,7 @@ export class JQuantsStack extends cdk.Stack {
     const marginBalanceBatchFn = new nodejs.NodejsFunction(this, 'MarginBalanceBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'margin-balance-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 256,
       // EventBridgeからの非同期invokeでLambdaが関数エラー時に自動で再実行する既定(2回)を無効にする。
@@ -290,7 +290,7 @@ export class JQuantsStack extends cdk.Stack {
     const gyakuhibuHistoryBatchFn = new nodejs.NodejsFunction(this, 'GyakuhibuHistoryBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'gyakuhibu-history-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 256,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -311,7 +311,7 @@ export class JQuantsStack extends cdk.Stack {
     const yutaiMasterSyncBatchFn = new nodejs.NodejsFunction(this, 'YutaiMasterSyncBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'yutai-master-sync-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // kabuyutai.comの月別一覧ページ(12ヶ月×数ページ)を礼儀正しい間隔で走査するため長め。
       // EventBridgeスケジュールは持たず、初回構築時・取りこぼし確認時に手動invokeする運用。
       timeout: cdk.Duration.minutes(14),
@@ -327,7 +327,7 @@ export class JQuantsStack extends cdk.Stack {
     const yutaiTdnetWatchBatchFn = new nodejs.NodejsFunction(this, 'YutaiTdnetWatchBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'yutai-tdnet-watch-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 256,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -353,7 +353,7 @@ export class JQuantsStack extends cdk.Stack {
     const yutaiRiskPrecomputeBatchFn = new nodejs.NodejsFunction(this, 'YutaiRiskPrecomputeBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'yutai-risk-precompute-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 256,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -379,7 +379,7 @@ export class JQuantsStack extends cdk.Stack {
     const yutaiDetailSyncBatchFn = new nodejs.NodejsFunction(this, 'YutaiDetailSyncBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'yutai-detail-sync-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // 1銘柄1リクエスト/秒。最大バケット(3000台・274件)で約5分なので14分で足りる
       // (待機はページ取得と並行に数えるので、1件あたり約1秒。lambda/yutai-detail-sync-batch
       // の待機計算を参照)。残り時間が尽きる手前でハンドラ側が打ち切るため、
@@ -464,7 +464,7 @@ export class JQuantsStack extends cdk.Stack {
     const gyakuhibuForecastBatchFn = new nodejs.NodejsFunction(this, 'GyakuhibuForecastBatchFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'gyakuhibu-forecast-batch', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 1024,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -491,7 +491,7 @@ export class JQuantsStack extends cdk.Stack {
     const referenceApiFn = new nodejs.NodejsFunction(this, 'ReferenceApiFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'reference-api', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -521,7 +521,7 @@ export class JQuantsStack extends cdk.Stack {
     const gyakuhibuForecastSnapshotFn = new nodejs.NodejsFunction(this, 'ForecastSnapshotFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'gyakuhibu-forecast-validation', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 512,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -592,7 +592,7 @@ export class JQuantsStack extends cdk.Stack {
     const gyakuhibuForecastActualsFn = new nodejs.NodejsFunction(this, 'ForecastActualsFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'gyakuhibu-forecast-actuals', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.minutes(14),
       memorySize: 512,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -707,7 +707,7 @@ export class JQuantsStack extends cdk.Stack {
     const preTokenGenerationFn = new nodejs.NodejsFunction(this, 'PreTokenGenerationFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'pre-token-generation', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(5),
       memorySize: 128,
       bundling: { externalModules: ['@aws-sdk/*'] },
@@ -775,7 +775,7 @@ export class JQuantsStack extends cdk.Stack {
     const mcpServerFn = new nodejs.NodejsFunction(this, 'McpServerFunction', {
       entry: path.join(__dirname, '..', 'lambda', 'mcp-server', 'index.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       bundling: { externalModules: ['@aws-sdk/*'] },
